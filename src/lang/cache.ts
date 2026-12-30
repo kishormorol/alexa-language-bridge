@@ -50,6 +50,7 @@ export class CachingLanguageProvider implements LanguageProvider {
   readonly #inFlight = new Map<string, Promise<TranslateResult>>();
   #loading?: Promise<void>;
   #writes: Promise<void> = Promise.resolve();
+  #writeQueued = false;
 
   constructor(inner: LanguageProvider, path: string | null) {
     this.#inner = inner;
@@ -138,8 +139,10 @@ export class CachingLanguageProvider implements LanguageProvider {
 
   #persist(): void {
     const path = this.#path;
-    if (!path) return;
+    if (!path || this.#writeQueued) return;
+    this.#writeQueued = true;
     this.#writes = this.#writes.then(async () => {
+      this.#writeQueued = false;
       const body = JSON.stringify(Object.fromEntries(this.#entries), null, 2);
       await mkdir(dirname(path), { recursive: true });
       const tmp = `${path}.${randomUUID()}.tmp`;
