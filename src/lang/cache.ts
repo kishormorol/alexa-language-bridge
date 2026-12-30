@@ -48,7 +48,7 @@ export class CachingLanguageProvider implements LanguageProvider {
   readonly #path: string | null;
   readonly #entries = new Map<string, Entry>();
   readonly #inFlight = new Map<string, Promise<TranslateResult>>();
-  #loaded = false;
+  #loading?: Promise<void>;
   #writes: Promise<void> = Promise.resolve();
 
   constructor(inner: LanguageProvider, path: string | null) {
@@ -71,7 +71,7 @@ export class CachingLanguageProvider implements LanguageProvider {
     // short-circuits it anyway.
     if (req.from === req.to) return this.#inner.translate(req);
 
-    await this.#load();
+    await (this.#loading ??= this.#load());
     const key = CachingLanguageProvider.key(req);
 
     const hit = this.#entries.get(key);
@@ -112,8 +112,6 @@ export class CachingLanguageProvider implements LanguageProvider {
   }
 
   async #load(): Promise<void> {
-    if (this.#loaded) return;
-    this.#loaded = true;
     if (!this.#path) return;
     try {
       const raw = await readFile(this.#path, 'utf8');
