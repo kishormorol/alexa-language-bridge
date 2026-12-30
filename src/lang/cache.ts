@@ -143,11 +143,18 @@ export class CachingLanguageProvider implements LanguageProvider {
     this.#writeQueued = true;
     this.#writes = this.#writes.then(async () => {
       this.#writeQueued = false;
-      const body = JSON.stringify(Object.fromEntries(this.#entries), null, 2);
-      await mkdir(dirname(path), { recursive: true });
-      const tmp = `${path}.${randomUUID()}.tmp`;
-      await writeFile(tmp, body, 'utf8');
-      await rename(tmp, path);
+      try {
+        const body = JSON.stringify(Object.fromEntries(this.#entries), null, 2);
+        await mkdir(dirname(path), { recursive: true });
+        const tmp = `${path}.${randomUUID()}.tmp`;
+        await writeFile(tmp, body, 'utf8');
+        await rename(tmp, path);
+      } catch (err) {
+        // A failed write is a cache that did not persist, not an error to raise:
+        // the entries are still served from memory. It must not reject the chain
+        // either, or every later write would be skipped for the life of the process.
+        console.warn(`[cache] could not write ${path}: ${(err as Error).message}`);
+      }
     });
   }
 

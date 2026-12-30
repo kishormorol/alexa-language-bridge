@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CachingLanguageProvider } from '../src/lang/cache.js';
@@ -119,6 +119,31 @@ describe('CachingLanguageProvider', () => {
     warn.mockRestore();
     // Writes are fire-and-forget by design, so settle them before the dir is removed.
     await cache.flush();
+  });
+
+  it('keeps writing after one write fails', async () => {
+    // A file where the cache directory should be makes the first write fail.
+    const blocker = join(dir, 'blocked');
+    await writeFile(blocker, '', 'utf8');
+    const path = join(blocker, 'cache.json');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const cache = new CachingLanguageProvider(new CountingProvider(), path);
+    await cache.translate({ text: 'one', from: 'bn-BD', to: 'en-US' });
+    await cache.flush();
+    expect(warn.mock.calls.some(([m]) => String(m).includes('could not write'))).toBe(true);
+
+    // Once the directory can be made, the next miss persists both entries.
+    await rm(blocker);
+    await cache.translate({ text: 'two', from: 'bn-BD', to: 'en-US' });
+    await cache.flush();
+    warn.mockRestore();
+
+    const inner = new CountingProvider();
+    const reopened = new CachingLanguageProvider(inner, path);
+    await reopened.translate({ text: 'one', from: 'bn-BD', to: 'en-US' });
+    await reopened.translate({ text: 'two', from: 'bn-BD', to: 'en-US' });
+    expect(inner.calls).toBe(0);
   });
 
   it('does not cache a failure, so a transient error is retried', async () => {
